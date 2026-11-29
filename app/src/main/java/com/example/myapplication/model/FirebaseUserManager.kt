@@ -701,6 +701,7 @@ object FirebaseUserManager {
     }
 
     private var innerFriendsListenerRegistration: ListenerRegistration? = null
+    private var userProfilesListenerRegistration: ListenerRegistration? = null
 
     fun listenToFriendsList(context: Context, onUpdate: (List<UserProfile>) -> Unit): ListenerRegistration? {
         val activeUid = getActiveUid(context)
@@ -715,24 +716,26 @@ object FirebaseUserManager {
                     innerFriendsListenerRegistration?.remove()
                     innerFriendsListenerRegistration = null
 
-                    db.collection("friendships")
+                    innerFriendsListenerRegistration = db.collection("friendships")
                         .whereArrayContains("users", activeUid)
-                        .get()
-                        .addOnSuccessListener { fidSnap ->
-                            val fidUids = fidSnap.documents.mapNotNull { doc ->
+                        .addSnapshotListener { fidSnap, _ ->
+                            val fidUids = fidSnap?.documents?.mapNotNull { doc ->
                                 @Suppress("UNCHECKED_CAST")
                                 val usersList = doc.get("users") as? List<String>
                                 usersList?.firstOrNull { it != activeUid }
-                            }
+                            } ?: emptyList()
 
                             val combinedUids = (subUids + fidUids).distinct()
 
+                            userProfilesListenerRegistration?.remove()
+                            userProfilesListenerRegistration = null
+
                             if (combinedUids.isEmpty()) {
                                 onUpdate(emptyList())
-                                return@addOnSuccessListener
+                                return@addSnapshotListener
                             }
 
-                            innerFriendsListenerRegistration = db.collection("users")
+                            userProfilesListenerRegistration = db.collection("users")
                                 .whereIn(com.google.firebase.firestore.FieldPath.documentId(), combinedUids.take(10))
                                 .addSnapshotListener { userSnap, _ ->
                                     if (userSnap != null) {
@@ -760,11 +763,6 @@ object FirebaseUserManager {
                                         onUpdate(evaluatedProfiles)
                                     }
                                 }
-                        }
-                        .addOnFailureListener {
-                            if (subUids.isEmpty()) {
-                                onUpdate(emptyList())
-                            }
                         }
                 }
         } else {
