@@ -717,12 +717,22 @@ object FirebaseUserManager {
                     innerFriendsListenerRegistration = null
 
                     innerFriendsListenerRegistration = db.collection("friendships")
-                        .whereArrayContains("users", activeUid)
                         .addSnapshotListener { fidSnap, _ ->
                             val fidUids = fidSnap?.documents?.mapNotNull { doc ->
                                 @Suppress("UNCHECKED_CAST")
                                 val usersList = doc.get("users") as? List<String>
-                                usersList?.firstOrNull { it != activeUid }
+                                val uA = doc.getString("userA")
+                                val uB = doc.getString("userB")
+
+                                val isParticipant = (usersList != null && activeUid in usersList) || uA == activeUid || uB == activeUid
+                                if (!isParticipant) return@mapNotNull null
+
+                                when {
+                                    usersList != null && usersList.contains(activeUid) -> usersList.firstOrNull { it != activeUid }
+                                    uA == activeUid -> uB
+                                    uB == activeUid -> uA
+                                    else -> null
+                                }
                             } ?: emptyList()
 
                             val combinedUids = (subUids + fidUids).distinct()
