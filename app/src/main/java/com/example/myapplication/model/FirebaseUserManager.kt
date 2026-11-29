@@ -744,10 +744,18 @@ object FirebaseUserManager {
                                             doc.toObject(UserProfile::class.java)?.copy(uid = doc.id)
                                         }.associateBy { it.uid }
 
-                                        val rawProfiles = combinedUids.mapNotNull { uid -> profileMap[uid] }
+                                        val rawProfiles = combinedUids.map { uid ->
+                                            profileMap[uid] ?: UserProfile(
+                                                uid = uid,
+                                                username = uid.substringBefore("@").replace("google_", "User_"),
+                                                email = "$uid@musicapp.com",
+                                                status = "Offline",
+                                                lastActiveTimestamp = 0L
+                                            )
+                                        }
 
                                         val evaluatedProfiles = rawProfiles.map { prof ->
-                                            val isStale = (currentNow - prof.lastActiveTimestamp) > 25_000
+                                            val isStale = prof.lastActiveTimestamp > 0 && (currentNow - prof.lastActiveTimestamp) > 25_000
                                             val isOfflineStatus = prof.status.equals("Offline", ignoreCase = true) || prof.status.contains("Offline", ignoreCase = true)
                                             if (isStale || isOfflineStatus) {
                                                 prof.copy(
