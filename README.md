@@ -1,11 +1,20 @@
 # MusicApp
 
-A modern, feature-rich Android music player and real-time social platform built with Kotlin, Firebase, and ExoPlayer.
+A modern, feature-rich Android music player, real-time social platform, and synced karaoke lyrics system built with Kotlin, Firebase, and ExoPlayer.
 
 ## Overview
-MusicApp is a clean, lightweight audio player designed for Android devices, focusing on smooth playback, real-time Cloud Firebase social connectivity, dynamic theme customization, an interactive 10-band graphic equalizer, listening analytics, and local library management.
+MusicApp is a clean, lightweight audio player designed for Android devices, focusing on smooth playback, real-time Cloud Firebase social connectivity, synced karaoke lyrics, dynamic theme customization, an interactive 10-band graphic equalizer, listening analytics, and local library management.
 
 ## Features
+- **Real-Time Synced Karaoke Lyrics**:
+  - Live LRC timestamp synchronization with 60fps smooth scale animations on active sung verses.
+  - Interactive **Tap-Line to Seek** allowing users to tap any lyric line to jump playback to that timestamp.
+  - Custom **`[- 0.5s]` / `[+ 0.5s]` Timing Calibration** saved locally per track.
+  - **Live Lyrics** and **Fixed Lyrics** view mode toggles.
+  - Spotify-style instrumental beat indicators (**`♪ ♫ ♪`**) during long song interludes and solos.
+- **App Update Notification System**:
+  - Automatic startup and resume update checks via Cloud Firestore and GitHub Releases API.
+  - Header download button (`btnAppUpdate`) positioned directly to the left of the Profile button, prompting direct browser APK downloads when a new version is released.
 - **Real-Time Social Network & Friend Activity**:
   - Connect with friends in real time using Cloud Firestore shared `friendships` collection.
   - Live Friends Activity feed displaying active online status (**Green `#1DB954`** for Online, **Red `#FF5252`** for Offline) and active Now Playing track info.
@@ -29,8 +38,8 @@ MusicApp is a clean, lightweight audio player designed for Android devices, focu
 
 ## Tech Stack
 - **Language:** Kotlin
-- **Backend & Cloud Services:** Firebase Authentication, Cloud Firestore Database
-- **UI:** ViewBinding, Custom Canvas Views, Material Design 3, SwipeRefreshLayout, Glide (LRU Memory Cache & Base64 Decoders)
+- **Backend & Cloud Services:** Firebase Authentication, Cloud Firestore Database, GitHub REST API
+- **UI:** ViewBinding, Custom Canvas Views, Material Design 3, SwipeRefreshLayout, Glide (LRU Memory Cache & Base64 Decoders), RecyclerView (Payload Smooth Scrollers)
 - **Audio Engine:** ExoPlayer (Media3 / ExoPlayer2), Android AudioFX Equalizer & LoudnessEnhancer
 - **Build Tool:** Gradle (Kotlin DSL)
 - **Minimum SDK:** Android 7.0 (API 24)
