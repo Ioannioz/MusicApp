@@ -997,6 +997,13 @@ class MainActivity : AppCompatActivity(), SongAdapter.OnItemClickListener {
         super.onStart()
         val serviceIntent = Intent(this, AudioService::class.java)
         bindService(serviceIntent, serviceConnection, Context.BIND_AUTO_CREATE)
+
+        // Force a fresh drawer state and friends list refresh on app start
+        friendsListenerRegistration?.remove()
+        friendsListenerRegistration = null
+        pendingRequestsListenerRegistration?.remove()
+        pendingRequestsListenerRegistration = null
+        refreshDrawerAuthState()
     }
 
     private var networkCallback: android.net.ConnectivityManager.NetworkCallback? = null
@@ -1013,7 +1020,12 @@ class MainActivity : AppCompatActivity(), SongAdapter.OnItemClickListener {
 
             override fun onLost(network: android.net.Network) {
                 runOnUiThread {
-                    updateUserOnlineStatus()
+                    com.example.myapplication.model.FirebaseUserManager.updatePresence(this@MainActivity, isOnline = false, customStatus = "Offline")
+                    com.example.myapplication.model.FirebaseUserManager.updateNowPlaying(this@MainActivity, null, null, null)
+
+                    val drawer = binding.navDrawerProfile
+                    drawer.textProfileStatus.text = "Offline"
+                    drawer.textProfileStatus.setTextColor(android.graphics.Color.parseColor("#FF5252"))
                 }
             }
         }

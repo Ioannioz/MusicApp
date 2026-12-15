@@ -314,7 +314,7 @@ object FirebaseUserManager {
                 updates["nowPlayingArtist"] = ""
                 updates["nowPlayingArtUrl"] = ""
             }
-            db.collection("users").document(activeUid).update(updates)
+            db.collection("users").document(activeUid).set(updates, SetOptions.merge())
         }
     }
 
@@ -326,7 +326,7 @@ object FirebaseUserManager {
         val db = getDb()
         if (!activeUid.isNullOrEmpty() && db != null) {
             db.collection("users").document(activeUid)
-                .update("username", newUsername)
+                .set(mapOf("username" to newUsername), SetOptions.merge())
                 .addOnSuccessListener { onResult?.invoke(true) }
                 .addOnFailureListener { onResult?.invoke(false) }
         } else {
@@ -341,7 +341,8 @@ object FirebaseUserManager {
         val activeUid = getActiveUid(context)
         val db = getDb()
         if (!activeUid.isNullOrEmpty() && db != null) {
-            db.collection("users").document(activeUid).update("avatarUrl", avatarUrl ?: "")
+            db.collection("users").document(activeUid)
+                .set(mapOf("avatarUrl" to (avatarUrl ?: "")), SetOptions.merge())
         }
     }
 
@@ -374,7 +375,7 @@ object FirebaseUserManager {
             } else if (title.isNullOrEmpty()) {
                 updates["nowPlayingArtUrl"] = ""
             }
-            db.collection("users").document(activeUid).update(updates)
+            db.collection("users").document(activeUid).set(updates, SetOptions.merge())
         }
     }
 
@@ -713,55 +714,59 @@ object FirebaseUserManager {
                 .addSnapshotListener { subSnap, _ ->
                     val subUids = subSnap?.documents?.map { it.id } ?: emptyList()
 
-                    innerFriendsListenerRegistration?.remove()
-                    innerFriendsListenerRegistration = null
-
-                    innerFriendsListenerRegistration = db.collection("friendships")
-                        .addSnapshotListener { fidSnap, _ ->
+                    db.collection("friendships")
+                        .get()
+                        .addOnSuccessListener { fidSnap ->
                             val fidUids = fidSnap?.documents?.mapNotNull { doc ->
                                 @Suppress("UNCHECKED_CAST")
                                 val usersList = doc.get("users") as? List<String>
-                                val uA = doc.getString("userA")
-                                val uB = doc.getString("userB")
-
-                                val isParticipant = (usersList != null && activeUid in usersList) || uA == activeUid || uB == activeUid
-                                if (!isParticipant) return@mapNotNull null
+                                val uA = doc.getString("userA") ?: doc.getString("senderUid")
+                                val uB = doc.getString("userB") ?: doc.getString("receiverUid")
 
                                 when {
-                                    usersList != null && usersList.contains(activeUid) -> usersList.firstOrNull { it != activeUid }
-                                    uA == activeUid -> uB
-                                    uB == activeUid -> uA
-                                    else -> null
+                                    usersList != null && activeUid in usersList -> usersList.firstOrNull { it != activeUid && it.isNotEmpty() }
+                                    uA == activeUid && !uB.isNullOrEmpty() && uB != activeUid -> uB
+                                    uB == activeUid && !uA.isNullOrEmpty() && uA != activeUid -> uA
+                                    !uA.isNullOrEmpty() && uA != activeUid -> uA
+                                    !uB.isNullOrEmpty() && uB != activeUid -> uB
+                                    else -> doc.id.split("_").firstOrNull { it != activeUid && it.isNotEmpty() }
                                 }
                             } ?: emptyList()
 
-                            val combinedUids = (subUids + fidUids).distinct()
+                            val combinedUids = (subUids + fidUids).filter { it.isNotEmpty() && it != activeUid }.distinct()
 
                             userProfilesListenerRegistration?.remove()
                             userProfilesListenerRegistration = null
 
                             if (combinedUids.isEmpty()) {
                                 onUpdate(emptyList())
-                                return@addSnapshotListener
+                                return@addOnSuccessListener
                             }
 
                             userProfilesListenerRegistration = db.collection("users")
-                                .whereIn(com.google.firebase.firestore.FieldPath.documentId(), combinedUids.take(10))
                                 .addSnapshotListener { userSnap, _ ->
                                     if (userSnap != null) {
                                         val currentNow = System.currentTimeMillis()
-                                        val profileMap = userSnap.documents.mapNotNull { doc ->
+                                        val allUserProfiles = userSnap.documents.mapNotNull { doc ->
                                             doc.toObject(UserProfile::class.java)?.copy(uid = doc.id)
-                                        }.associateBy { it.uid }
+                                        }
 
-                                        val rawProfiles = combinedUids.map { uid ->
-                                            profileMap[uid] ?: UserProfile(
-                                                uid = uid,
-                                                username = uid.substringBefore("@").replace("google_", "User_"),
-                                                email = "$uid@musicapp.com",
-                                                status = "Offline",
-                                                lastActiveTimestamp = 0L
-                                            )
+                                        val byUid = allUserProfiles.associateBy { it.uid }
+                                        val byUsername = allUserProfiles.associateBy { it.username.lowercase(java.util.Locale.getDefault()) }
+                                        val byEmail = allUserProfiles.associateBy { it.email.lowercase(java.util.Locale.getDefault()) }
+
+                                        val rawProfiles = combinedUids.map { target ->
+                                            val cleanTarget = target.lowercase(java.util.Locale.getDefault())
+                                            byUid[target]
+                                                ?: byUsername[cleanTarget]
+                                                ?: byEmail[cleanTarget]
+                                                ?: UserProfile(
+                                                    uid = target,
+                                                    username = target.substringBefore("@").replace("google_", "User_"),
+                                                    email = "$target@musicapp.com",
+                                                    status = "Offline",
+                                                    lastActiveTimestamp = 0L
+                                                )
                                         }
 
                                         val evaluatedProfiles = rawProfiles.map { prof ->
@@ -781,6 +786,40 @@ object FirebaseUserManager {
                                         onUpdate(evaluatedProfiles)
                                     }
                                 }
+                        }
+                        .addOnFailureListener {
+                            if (subUids.isNotEmpty()) {
+                                userProfilesListenerRegistration?.remove()
+                                userProfilesListenerRegistration = db.collection("users")
+                                    .addSnapshotListener { userSnap, _ ->
+                                        if (userSnap != null) {
+                                            val currentNow = System.currentTimeMillis()
+                                            val allUserProfiles = userSnap.documents.mapNotNull { doc ->
+                                                doc.toObject(UserProfile::class.java)?.copy(uid = doc.id)
+                                            }
+                                            val byUid = allUserProfiles.associateBy { it.uid }
+                                            val byUsername = allUserProfiles.associateBy { it.username.lowercase(java.util.Locale.getDefault()) }
+                                            val byEmail = allUserProfiles.associateBy { it.email.lowercase(java.util.Locale.getDefault()) }
+
+                                            val rawProfiles = subUids.map { target ->
+                                                val cleanTarget = target.lowercase(java.util.Locale.getDefault())
+                                                byUid[target]
+                                                    ?: byUsername[cleanTarget]
+                                                    ?: byEmail[cleanTarget]
+                                                    ?: UserProfile(
+                                                        uid = target,
+                                                        username = target.substringBefore("@").replace("google_", "User_"),
+                                                        email = "$target@musicapp.com",
+                                                        status = "Offline",
+                                                        lastActiveTimestamp = 0L
+                                                    )
+                                            }
+                                            onUpdate(rawProfiles)
+                                        }
+                                    }
+                            } else {
+                                onUpdate(emptyList())
+                            }
                         }
                 }
         } else {
