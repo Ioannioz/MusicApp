@@ -2,6 +2,7 @@ package com.example.myapplication.activites
 
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -205,6 +206,8 @@ class SongsFragment : Fragment(), SongAdapter.OnItemClickListener, SongAdapter.O
             val mainAct = activity as? MainActivity
             mainAct?.openProfileDrawer()
         }
+
+        checkAppUpdate()
 
         binding.btnSortSongs.setOnClickListener {
             showSortOptionsBottomSheet()
@@ -418,6 +421,34 @@ class SongsFragment : Fragment(), SongAdapter.OnItemClickListener, SongAdapter.O
         binding.btnCloseSearch.setColorFilter(accentColor)
 
         com.example.myapplication.util.DialogThemeHelper.styleSearchContainer(binding.searchBarContainer, requireContext())
+    }
+
+    private fun checkAppUpdate() {
+        if (_binding == null) return
+        com.example.myapplication.model.UpdateManager.checkForAppUpdate(requireContext()) { updateInfo ->
+            activity?.runOnUiThread {
+                if (_binding != null) {
+                    if (updateInfo != null) {
+                        binding.btnAppUpdate?.visibility = View.VISIBLE
+                        binding.btnAppUpdate?.setOnClickListener {
+                            try {
+                                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(updateInfo.updateUrl))
+                                startActivity(intent)
+                            } catch (_: Exception) {
+                                ToastHelper.showToast(requireContext(), "Unable to open update link")
+                            }
+                        }
+                    } else {
+                        binding.btnAppUpdate?.visibility = View.GONE
+                    }
+                }
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        checkAppUpdate()
     }
 
     override fun onDestroyView() {

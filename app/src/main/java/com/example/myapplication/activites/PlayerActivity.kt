@@ -665,6 +665,8 @@ class PlayerActivity : AppCompatActivity() {
     private fun setupControls() {
         binding.apply {
             backBtn.setOnClickListener { finish() }
+            btnLyricsContainer.setOnClickListener { showLyricsDialog() }
+            btnLyrics.setOnClickListener { showLyricsDialog() }
             favBtn.setOnClickListener {
                 val song = audioService?.getCurrentSong() ?: songList.getOrNull(currentIndex) ?: return@setOnClickListener
                 val isLiked = PlaylistManager.toggleLikeSong(this@PlayerActivity, song.id)
@@ -862,6 +864,8 @@ class PlayerActivity : AppCompatActivity() {
         binding.embeddedQueueSheet.setBackgroundColor(cardColor)
         binding.waveformSeekBar.setWaveProgressColor(accentColor)
 
+        binding.btnLyrics.setTextColor(accentColor)
+        binding.imgLyricsArrow.setColorFilter(accentColor)
         binding.buttonPlay.backgroundTintList = android.content.res.ColorStateList.valueOf(accentColor)
         binding.buttonPlay.setColorFilter(playIconTint)
 
@@ -884,6 +888,245 @@ class PlayerActivity : AppCompatActivity() {
             refreshEmbeddedQueueData()
             updatePlayerMiniPlayerUI()
         }
+    }
+
+    private fun showLyricsDialog() {
+        val currentSong = audioService?.getCurrentSong() ?: songList.getOrNull(currentIndex) ?: return
+        val title = currentSong.title ?: "Unknown Song"
+        val artist = currentSong.artist ?: "Unknown Artist"
+
+        val dialog = com.google.android.material.bottomsheet.BottomSheetDialog(this)
+        val view = layoutInflater.inflate(R.layout.dialog_lyrics, null)
+
+        dialog.setContentView(view)
+        dialog.behavior.isDraggable = false
+        dialog.setCanceledOnTouchOutside(true)
+
+        val titleText = view.findViewById<android.widget.TextView>(R.id.textLyricsTitle)
+        val artistText = view.findViewById<android.widget.TextView>(R.id.textLyricsArtist)
+        val progressBar = view.findViewById<android.widget.ProgressBar>(R.id.progressLyricsLoading)
+        val timingControls = view.findViewById<android.widget.LinearLayout>(R.id.layoutTimingControls)
+        val btnMinus = view.findViewById<android.widget.Button>(R.id.btnOffsetMinus)
+        val btnPlus = view.findViewById<android.widget.Button>(R.id.btnOffsetPlus)
+        val textOffset = view.findViewById<android.widget.TextView>(R.id.textOffsetValue)
+
+        val recyclerLive = view.findViewById<androidx.recyclerview.widget.RecyclerView>(R.id.recyclerLiveLyrics)
+        val scrollFixed = view.findViewById<android.widget.ScrollView>(R.id.scrollFixedLyrics)
+        val textFixed = view.findViewById<android.widget.TextView>(R.id.textFixedLyricsContent)
+
+        val btnModeLive = view.findViewById<android.widget.Button>(R.id.btnModeLive)
+        val btnModeFixed = view.findViewById<android.widget.Button>(R.id.btnModeFixed)
+
+        titleText.text = title
+        artistText.text = artist
+
+        val currentTheme = com.example.myapplication.model.ThemeManager.getSelectedTheme(this)
+        val accentColor = Color.parseColor(currentTheme.accentColorHex)
+        progressBar.indeterminateTintList = android.content.res.ColorStateList.valueOf(accentColor)
+
+        com.example.myapplication.util.DialogThemeHelper.stylePrimaryButton(btnModeLive, this)
+        com.example.myapplication.util.DialogThemeHelper.styleSecondaryButton(btnModeFixed, this)
+        com.example.myapplication.util.DialogThemeHelper.styleSecondaryButton(btnMinus, this)
+        com.example.myapplication.util.DialogThemeHelper.styleSecondaryButton(btnPlus, this)
+        com.example.myapplication.util.DialogThemeHelper.styleDialogView(view, this)
+        com.example.myapplication.util.DialogThemeHelper.removeDialogWindowBorders(dialog)
+
+        val lrcPrefs = getSharedPreferences("lrc_offset_prefs", Context.MODE_PRIVATE)
+        var userOffsetMs = lrcPrefs.getLong("offset_${currentSong.id}", 0L)
+
+        val updateOffsetText = {
+            val sec = userOffsetMs / 1000.0
+            textOffset.text = String.format(Locale.getDefault(), "Offset: %+.1fs", sec)
+        }
+        updateOffsetText()
+
+        btnMinus.setOnClickListener {
+            userOffsetMs -= 500L
+            lrcPrefs.edit().putLong("offset_${currentSong.id}", userOffsetMs).apply()
+            updateOffsetText()
+        }
+
+        btnPlus.setOnClickListener {
+            userOffsetMs += 500L
+            lrcPrefs.edit().putLong("offset_${currentSong.id}", userOffsetMs).apply()
+            updateOffsetText()
+        }
+
+        val lrcLines = mutableListOf<com.example.myapplication.adapter.LrcLine>()
+        val lrcAdapter = com.example.myapplication.adapter.SyncedLrcAdapter(lrcLines, currentTheme.accentColorHex) { line ->
+            player?.seekTo((line.timeMs + userOffsetMs).coerceAtLeast(0L))
+        }
+
+        recyclerLive.layoutManager = LinearLayoutManager(this)
+        (recyclerLive.itemAnimator as? androidx.recyclerview.widget.SimpleItemAnimator)?.supportsChangeAnimations = false
+        recyclerLive.adapter = lrcAdapter
+
+        var isLiveMode = true
+        val switchMode = { live: Boolean ->
+            isLiveMode = live
+            if (live) {
+                recyclerLive.visibility = android.view.View.VISIBLE
+                scrollFixed.visibility = android.view.View.GONE
+                timingControls.visibility = android.view.View.VISIBLE
+                com.example.myapplication.util.DialogThemeHelper.stylePrimaryButton(btnModeLive, this)
+                com.example.myapplication.util.DialogThemeHelper.styleSecondaryButton(btnModeFixed, this)
+            } else {
+                recyclerLive.visibility = android.view.View.GONE
+                scrollFixed.visibility = android.view.View.VISIBLE
+                timingControls.visibility = android.view.View.GONE
+                com.example.myapplication.util.DialogThemeHelper.styleSecondaryButton(btnModeLive, this)
+                com.example.myapplication.util.DialogThemeHelper.stylePrimaryButton(btnModeFixed, this)
+            }
+        }
+
+        btnModeLive.setOnClickListener { switchMode(true) }
+        btnModeFixed.setOnClickListener { switchMode(false) }
+
+        val syncHandler = Handler(Looper.getMainLooper())
+        val syncRunnable = object : Runnable {
+            override fun run() {
+                if (isLiveMode && player?.isPlaying == true && lrcLines.isNotEmpty()) {
+                    val currentPos = player?.currentPosition ?: 0L
+                    val targetTime = currentPos - userOffsetMs
+                    val activeIdx = lrcLines.indexOfLast { it.timeMs <= targetTime }
+                    if (lrcAdapter.setActiveIndex(activeIdx) && activeIdx >= 0) {
+                        val centerScroller = object : androidx.recyclerview.widget.LinearSmoothScroller(this@PlayerActivity) {
+                            override fun calculateDtToFit(viewStart: Int, viewEnd: Int, boxStart: Int, boxEnd: Int, snapPreference: Int): Int {
+                                return (boxStart + (boxEnd - boxStart) / 2) - (viewStart + (viewEnd - viewStart) / 2)
+                            }
+                            override fun calculateSpeedPerPixel(displayMetrics: android.util.DisplayMetrics): Float {
+                                return 120f / displayMetrics.densityDpi
+                            }
+                        }
+                        centerScroller.targetPosition = activeIdx
+                        recyclerLive.layoutManager?.startSmoothScroll(centerScroller)
+                    }
+                }
+                syncHandler.postDelayed(this, 150)
+            }
+        }
+
+        dialog.setOnDismissListener {
+            syncHandler.removeCallbacks(syncRunnable)
+        }
+
+        progressBar.visibility = android.view.View.VISIBLE
+        dialog.show()
+
+        Thread {
+            val (parsedLines, plainText) = fetchSyncedAndPlainLyrics(title, artist)
+            runOnUiThread {
+                progressBar.visibility = android.view.View.GONE
+                textFixed.text = if (!plainText.isNullOrEmpty()) plainText else "No lyrics found online for this song."
+
+                if (parsedLines.isNotEmpty()) {
+                    lrcLines.clear()
+                    lrcLines.addAll(parsedLines)
+                    lrcAdapter.updateData(lrcLines, currentTheme.accentColorHex)
+                    switchMode(true)
+                    syncHandler.post(syncRunnable)
+                } else {
+                    switchMode(false)
+                }
+            }
+        }.start()
+    }
+
+    private fun fetchSyncedAndPlainLyrics(title: String, artist: String): Pair<List<com.example.myapplication.adapter.LrcLine>, String?> {
+        try {
+            val cleanTitle = title.replace(Regex("(?i)\\(.*?\\)|\\[.*?\\]"), "").trim()
+            val cleanArtist = if (artist.contains(",")) artist.substringBefore(",") else artist.trim()
+
+            val encodedArtist = java.net.URLEncoder.encode(cleanArtist, "UTF-8")
+            val encodedTitle = java.net.URLEncoder.encode(cleanTitle, "UTF-8")
+
+            // Source 1: LRCLIB API
+            try {
+                val lrclibUrl = "https://lrclib.net/api/get?artist_name=$encodedArtist&track_name=$encodedTitle"
+                val conn = java.net.URL(lrclibUrl).openConnection() as java.net.HttpURLConnection
+                conn.connectTimeout = 5000
+                conn.readTimeout = 5000
+                conn.requestMethod = "GET"
+
+                if (conn.responseCode == 200) {
+                    val body = conn.inputStream.bufferedReader().readText()
+                    val jsonObj = org.json.JSONObject(body)
+                    val syncedStr = jsonObj.optString("syncedLyrics", "")
+                    val plainStr = jsonObj.optString("plainLyrics", "")
+
+                    val parsed = parseLrcString(syncedStr)
+                    if (parsed.isNotEmpty()) {
+                        val plain = if (plainStr.isNotEmpty()) plainStr else parsed.joinToString("\n") { it.text }
+                        return Pair(parsed, plain)
+                    }
+                    if (plainStr.isNotEmpty()) {
+                        return Pair(emptyList(), plainStr)
+                    }
+                }
+            } catch (_: Exception) {}
+
+            // Source 2: Lyrics.ovh API
+            try {
+                val ovhUrl = "https://api.lyrics.ovh/v1/$encodedArtist/$encodedTitle"
+                val conn = java.net.URL(ovhUrl).openConnection() as java.net.HttpURLConnection
+                conn.connectTimeout = 5000
+                conn.readTimeout = 5000
+                conn.requestMethod = "GET"
+
+                if (conn.responseCode == 200) {
+                    val body = conn.inputStream.bufferedReader().readText()
+                    val jsonObj = org.json.JSONObject(body)
+                    val lyrics = jsonObj.optString("lyrics", "")
+                    if (lyrics.isNotEmpty()) {
+                        val parsed = parseLrcString(lyrics)
+                        return Pair(parsed, lyrics.trim())
+                    }
+                }
+            } catch (_: Exception) {}
+        } catch (_: Exception) {}
+
+        return Pair(emptyList(), null)
+    }
+
+    private fun parseLrcString(lrcText: String): List<com.example.myapplication.adapter.LrcLine> {
+        if (lrcText.isEmpty()) return emptyList()
+        val rawList = mutableListOf<com.example.myapplication.adapter.LrcLine>()
+        val regex = Regex("\\[(\\d+):(\\d+(?:\\.\\d+)?)\\](.*)")
+
+        lrcText.lines().forEach { line ->
+            val match = regex.find(line.trim())
+            if (match != null) {
+                val mins = match.groupValues[1].toLongOrNull() ?: 0L
+                val secs = match.groupValues[2].toDoubleOrNull() ?: 0.0
+                val text = match.groupValues[3].trim()
+                val totalMs = (mins * 60 * 1000) + (secs * 1000).toLong()
+                if (text.isNotEmpty()) {
+                    rawList.add(com.example.myapplication.adapter.LrcLine(totalMs, text))
+                }
+            }
+        }
+        val sorted = rawList.sortedBy { it.timeMs }
+        if (sorted.isEmpty()) return emptyList()
+
+        val result = mutableListOf<com.example.myapplication.adapter.LrcLine>()
+
+        // Insert intro beat note only if song intro is longer than 8 seconds
+        if (sorted.first().timeMs > 8000L) {
+            result.add(com.example.myapplication.adapter.LrcLine(0L, "♪ ♫ ♪", isInstrumentalBeat = true))
+        }
+
+        for (i in 0 until sorted.size - 1) {
+            val current = sorted[i]
+            val next = sorted[i + 1]
+            result.add(current)
+            // Insert instrumental note ONLY during long 10+ second gaps or solos
+            if ((next.timeMs - current.timeMs) > 10000L) {
+                val beatTime = current.timeMs + 3000L
+                result.add(com.example.myapplication.adapter.LrcLine(beatTime, "♪ ♫ ♪", isInstrumentalBeat = true))
+            }
+        }
+        result.add(sorted.last())
+        return result
     }
 
     override fun onDestroy() {
