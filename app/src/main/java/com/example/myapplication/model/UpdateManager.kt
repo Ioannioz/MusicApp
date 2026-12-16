@@ -16,11 +16,12 @@ data class UpdateInfo(
 object UpdateManager {
 
     fun checkForAppUpdate(context: Context, onResult: (UpdateInfo?) -> Unit) {
-        val currentVersionCode = try {
+        val (currentVersionCode, currentVersionName) = try {
             @Suppress("DEPRECATION")
-            context.packageManager.getPackageInfo(context.packageName, 0).versionCode
+            val pInfo = context.packageManager.getPackageInfo(context.packageName, 0)
+            Pair(pInfo.versionCode, pInfo.versionName ?: "1.2")
         } catch (_: Exception) {
-            1
+            Pair(1, "1.0")
         }
 
         val db = try { FirebaseFirestore.getInstance() } catch (_: Exception) { null }
@@ -29,26 +30,26 @@ object UpdateManager {
                 .addOnSuccessListener { doc ->
                     if (doc.exists()) {
                         val remoteCode = (doc.getLong("latestVersionCode") ?: 0L).toInt()
-                        val remoteName = doc.getString("latestVersionName") ?: "1.2"
+                        val remoteName = doc.getString("latestVersionName") ?: ""
                         val updateUrl = doc.getString("updateUrl") ?: "https://github.com/Ioannioz/MusicApp/releases"
-                        val notes = doc.getString("releaseNotes") ?: "New updates and performance improvements available!"
+                        val notes = doc.getString("releaseNotes") ?: "New updates available!"
 
-                        if (remoteCode > currentVersionCode) {
+                        if (remoteCode > currentVersionCode && remoteName != currentVersionName && remoteName.isNotEmpty()) {
                             onResult(UpdateInfo(remoteCode, remoteName, updateUrl, notes))
                             return@addOnSuccessListener
                         }
                     }
-                    checkGitHubReleasesFallback(currentVersionCode, onResult)
+                    checkGitHubReleasesFallback(currentVersionCode, currentVersionName, onResult)
                 }
                 .addOnFailureListener {
-                    checkGitHubReleasesFallback(currentVersionCode, onResult)
+                    checkGitHubReleasesFallback(currentVersionCode, currentVersionName, onResult)
                 }
         } else {
-            checkGitHubReleasesFallback(currentVersionCode, onResult)
+            checkGitHubReleasesFallback(currentVersionCode, currentVersionName, onResult)
         }
     }
 
-    private fun checkGitHubReleasesFallback(currentCode: Int, onResult: (UpdateInfo?) -> Unit) {
+    private fun checkGitHubReleasesFallback(currentCode: Int, currentName: String, onResult: (UpdateInfo?) -> Unit) {
         Thread {
             try {
                 val url = URL("https://api.github.com/repos/Ioannioz/MusicApp/releases/latest")
@@ -61,21 +62,24 @@ object UpdateManager {
                 if (conn.responseCode == 200) {
                     val body = conn.inputStream.bufferedReader().readText()
                     val json = JSONObject(body)
-                    val tagName = json.optString("tag_name", "v1.1")
+                    val tagName = json.optString("tag_name", "")
                     val notes = json.optString("body", "New features available!")
                     val htmlUrl = json.optString("html_url", "https://github.com/Ioannioz/MusicApp/releases")
 
-                    val verStr = tagName.replace(Regex("[^0-9.]"), "")
-                    val verParts = verStr.split(".")
-                    val remoteCode = if (verParts.size >= 2) {
-                        (verParts[0].toIntOrNull() ?: 1) * 10 + (verParts[1].toIntOrNull() ?: 0)
-                    } else {
-                        2
-                    }
+                    val verStr = tagName.replace(Regex("[^0-9.]"), "").trim()
 
-                    if (remoteCode > currentCode) {
-                        onResult(UpdateInfo(remoteCode, verStr.ifEmpty { "1.2" }, htmlUrl, notes))
-                        return@Thread
+                    if (verStr.isNotEmpty() && verStr != currentName) {
+                        val verParts = verStr.split(".")
+                        val remoteCode = if (verParts.size >= 2) {
+                            (verParts[0].toIntOrNull() ?: 1) * 10 + (verParts[1].toIntOrNull() ?: 0)
+                        } else {
+                            verStr.toIntOrNull() ?: (currentCode + 1)
+                        }
+
+                        if (remoteCode > currentCode) {
+                            onResult(UpdateInfo(remoteCode, verStr, htmlUrl, notes))
+                            return@Thread
+                        }
                     }
                 }
             } catch (_: Exception) {}

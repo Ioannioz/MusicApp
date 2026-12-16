@@ -752,14 +752,15 @@ object FirebaseUserManager {
                                         }
 
                                         val byUid = allUserProfiles.associateBy { it.uid }
-                                        val byUsername = allUserProfiles.associateBy { it.username.lowercase(java.util.Locale.getDefault()) }
-                                        val byEmail = allUserProfiles.associateBy { it.email.lowercase(java.util.Locale.getDefault()) }
+                                        val byUsername = allUserProfiles.filter { it.username.isNotEmpty() }.associateBy { it.username.lowercase(java.util.Locale.getDefault()) }
+                                        val byEmail = allUserProfiles.filter { it.email.isNotEmpty() }.associateBy { it.email.lowercase(java.util.Locale.getDefault()) }
 
                                         val rawProfiles = combinedUids.map { target ->
                                             val cleanTarget = target.lowercase(java.util.Locale.getDefault())
                                             byUid[target]
                                                 ?: byUsername[cleanTarget]
                                                 ?: byEmail[cleanTarget]
+                                                ?: allUserProfiles.firstOrNull { it.uid.equals(target, ignoreCase = true) }
                                                 ?: UserProfile(
                                                     uid = target,
                                                     username = target.substringBefore("@").replace("google_", "User_"),
@@ -770,9 +771,10 @@ object FirebaseUserManager {
                                         }
 
                                         val evaluatedProfiles = rawProfiles.map { prof ->
-                                            val isStale = prof.lastActiveTimestamp > 0 && (currentNow - prof.lastActiveTimestamp) > 25_000
-                                            val isOfflineStatus = prof.status.equals("Offline", ignoreCase = true) || prof.status.contains("Offline", ignoreCase = true)
-                                            if (isStale || isOfflineStatus) {
+                                            val isRecentlyActive = prof.lastActiveTimestamp > 0L && (currentNow - prof.lastActiveTimestamp) <= 30_000L
+                                            val isExplicitOffline = prof.status.equals("Offline", ignoreCase = true) || prof.status.contains("Offline", ignoreCase = true)
+
+                                            if (!isRecentlyActive || isExplicitOffline) {
                                                 prof.copy(
                                                     status = "Offline",
                                                     nowPlayingTitle = null,
@@ -780,7 +782,7 @@ object FirebaseUserManager {
                                                     nowPlayingArtUrl = null
                                                 )
                                             } else {
-                                                prof.copy(status = "Online")
+                                                prof.copy(status = if (prof.nowPlayingTitle.isNullOrEmpty()) "Online" else prof.status)
                                             }
                                         }
                                         onUpdate(evaluatedProfiles)
