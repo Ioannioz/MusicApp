@@ -1103,30 +1103,6 @@ class MainActivity : AppCompatActivity(), SongAdapter.OnItemClickListener {
         }
     }
 
-    override fun onDestroy() {
-        super.onDestroy()
-        presenceHandler.removeCallbacks(presenceRunnable)
-        com.example.myapplication.model.FirebaseUserManager.updatePresence(this, isOnline = false, customStatus = "Offline")
-        com.example.myapplication.model.FirebaseUserManager.updateNowPlaying(this, null, null, null)
-        if (networkCallback != null) {
-            try {
-                val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager
-                cm?.unregisterNetworkCallback(networkCallback!!)
-            } catch (_: Exception) {}
-        }
-        com.example.myapplication.model.ThemeManager.removeThemeChangeListener(themeChangeListener)
-    }
-
-    override fun onResume() {
-        super.onResume()
-        presenceHandler.removeCallbacks(presenceRunnable)
-        presenceHandler.post(presenceRunnable)
-        if (isBound) {
-            audioService?.addStateChangeListener(stateListener)
-            updateMiniPlayerUI()
-        }
-    }
-
     override fun onPause() {
         super.onPause()
         presenceHandler.removeCallbacks(presenceRunnable)
@@ -1137,8 +1113,10 @@ class MainActivity : AppCompatActivity(), SongAdapter.OnItemClickListener {
     override fun onStop() {
         super.onStop()
         presenceHandler.removeCallbacks(presenceRunnable)
-        if (isFinishing) {
+        if (audioService?.player?.isPlaying != true || isFinishing) {
             com.example.myapplication.model.FirebaseUserManager.updatePresence(this, isOnline = false, customStatus = "Offline")
+        }
+        if (isFinishing) {
             com.example.myapplication.model.FirebaseUserManager.updateNowPlaying(this, null, null, null)
         }
         activeQueueToast?.cancel()

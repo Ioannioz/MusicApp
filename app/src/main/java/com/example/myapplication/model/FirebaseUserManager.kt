@@ -307,13 +307,11 @@ object FirebaseUserManager {
         if (!activeUid.isNullOrEmpty() && db != null) {
             val updates = mutableMapOf<String, Any>(
                 "status" to statusText,
-                "lastActiveTimestamp" to now
+                "lastActiveTimestamp" to now,
+                "nowPlayingTitle" to (if (forceOffline) "" else (prefs.getString("now_playing_title", "") ?: "")),
+                "nowPlayingArtist" to (if (forceOffline) "" else (prefs.getString("now_playing_artist", "") ?: "")),
+                "nowPlayingArtUrl" to (if (forceOffline) "" else (prefs.getString("now_playing_art_url", "") ?: ""))
             )
-            if (forceOffline) {
-                updates["nowPlayingTitle"] = ""
-                updates["nowPlayingArtist"] = ""
-                updates["nowPlayingArtUrl"] = ""
-            }
             db.collection("users").document(activeUid).set(updates, SetOptions.merge())
         }
     }
@@ -355,7 +353,8 @@ object FirebaseUserManager {
             return
         }
 
-        val statusText = if (title.isNullOrEmpty()) "Online" else "Listening to $title"
+        val isClearingTrack = title.isNullOrEmpty()
+        val statusText = if (isClearingTrack) "Online" else "Listening to $title"
         prefs.edit()
             .putString("local_status", statusText)
             .putString("now_playing_title", title ?: "")
@@ -368,13 +367,9 @@ object FirebaseUserManager {
             val updates = mutableMapOf<String, Any>(
                 "status" to statusText,
                 "nowPlayingTitle" to (title ?: ""),
-                "nowPlayingArtist" to (artist ?: "")
+                "nowPlayingArtist" to (artist ?: ""),
+                "nowPlayingArtUrl" to (artUrl ?: "")
             )
-            if (!artUrl.isNullOrEmpty()) {
-                updates["nowPlayingArtUrl"] = artUrl
-            } else if (title.isNullOrEmpty()) {
-                updates["nowPlayingArtUrl"] = ""
-            }
             db.collection("users").document(activeUid).set(updates, SetOptions.merge())
         }
     }
@@ -409,11 +404,12 @@ object FirebaseUserManager {
         if (!activeUid.isNullOrEmpty() && db != null) {
             val updates = mapOf<String, Any>(
                 "status" to "Offline",
+                "lastActiveTimestamp" to 0L,
                 "nowPlayingTitle" to "",
                 "nowPlayingArtist" to "",
                 "nowPlayingArtUrl" to ""
             )
-            db.collection("users").document(activeUid).update(updates)
+            db.collection("users").document(activeUid).set(updates, SetOptions.merge())
         }
 
         try { getAuth()?.signOut() } catch (_: Exception) {}
@@ -644,6 +640,7 @@ object FirebaseUserManager {
 
                             innerBatch.delete(db.collection("friendships").document(fid))
                             innerBatch.delete(db.collection("users").document(activeUid).collection("friends").document(targetUid))
+                            innerBatch.delete(db.collection("users").document(targetUid).collection("friends").document(activeUid))
                             innerBatch.delete(db.collection("friend_requests").document("${activeUid}_${targetUid}"))
                             innerBatch.delete(db.collection("friend_requests").document("${targetUid}_${activeUid}"))
 
@@ -723,13 +720,20 @@ object FirebaseUserManager {
                                 val uA = doc.getString("userA") ?: doc.getString("senderUid")
                                 val uB = doc.getString("userB") ?: doc.getString("receiverUid")
 
+                                val docIdParts = doc.id.split("_")
+                                val idA = docIdParts.getOrNull(0)
+                                val idB = docIdParts.getOrNull(1)
+
+                                val isParticipant = (usersList != null && activeUid in usersList) || uA == activeUid || uB == activeUid || idA == activeUid || idB == activeUid
+                                if (!isParticipant) return@mapNotNull null
+
                                 when {
                                     usersList != null && activeUid in usersList -> usersList.firstOrNull { it != activeUid && it.isNotEmpty() }
                                     uA == activeUid && !uB.isNullOrEmpty() && uB != activeUid -> uB
                                     uB == activeUid && !uA.isNullOrEmpty() && uA != activeUid -> uA
-                                    !uA.isNullOrEmpty() && uA != activeUid -> uA
-                                    !uB.isNullOrEmpty() && uB != activeUid -> uB
-                                    else -> doc.id.split("_").firstOrNull { it != activeUid && it.isNotEmpty() }
+                                    idA == activeUid && !idB.isNullOrEmpty() && idB != activeUid -> idB
+                                    idB == activeUid && !idA.isNullOrEmpty() && idA != activeUid -> idA
+                                    else -> null
                                 }
                             } ?: emptyList()
 
@@ -758,9 +762,9 @@ object FirebaseUserManager {
                                         val rawProfiles = combinedUids.map { target ->
                                             val cleanTarget = target.lowercase(java.util.Locale.getDefault())
                                             byUid[target]
+                                                ?: allUserProfiles.firstOrNull { it.uid.equals(target, ignoreCase = true) }
                                                 ?: byUsername[cleanTarget]
                                                 ?: byEmail[cleanTarget]
-                                                ?: allUserProfiles.firstOrNull { it.uid.equals(target, ignoreCase = true) }
                                                 ?: UserProfile(
                                                     uid = target,
                                                     username = target.substringBefore("@").replace("google_", "User_"),
@@ -768,7 +772,7 @@ object FirebaseUserManager {
                                                     status = "Offline",
                                                     lastActiveTimestamp = 0L
                                                 )
-                                        }
+                                        }.distinctBy { it.uid }
 
                                         val evaluatedProfiles = rawProfiles.map { prof ->
                                             val isRecentlyActive = prof.lastActiveTimestamp > 0L && (currentNow - prof.lastActiveTimestamp) <= 30_000L

@@ -360,6 +360,8 @@ class AudioService : Service() {
     private var trackedSongId = -1L
 
     private val statsHandler = Handler(Looper.getMainLooper())
+    private var lastPresencePingMs = 0L
+
     private val statsRunnable = object : Runnable {
         override fun run() {
             if (player?.isPlaying == true) {
@@ -380,6 +382,12 @@ class AudioService : Service() {
                         hasCountedPlayForCurrentSong = true
                         com.example.myapplication.model.StatsManager.recordSongPlay(this@AudioService, activeSong.id)
                     }
+                }
+
+                val now = System.currentTimeMillis()
+                if (now - lastPresencePingMs > 12_000L) {
+                    lastPresencePingMs = now
+                    notifyTrackChangedToFirestore()
                 }
             }
             statsHandler.postDelayed(this, 1000)

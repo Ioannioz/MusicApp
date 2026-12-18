@@ -70,24 +70,22 @@ class SyncedLrcAdapter(
     private fun applyHighlighting(holder: LrcViewHolder, position: Int) {
         val isActive = (position == activeIndex)
         holder.textLine.animate().cancel()
-        holder.textLine.textSize = 16f
 
         if (isActive) {
             val color = try { Color.parseColor(accentColorHex) } catch (_: Exception) { Color.parseColor("#1DB954") }
             holder.textLine.setTextColor(color)
+            holder.textLine.textSize = 19f
             holder.textLine.setTypeface(null, Typeface.BOLD)
-            holder.textLine.animate()
-                .scaleX(1.08f)
-                .scaleY(1.08f)
-                .alpha(1.0f)
-                .setDuration(220)
-                .start()
+            holder.textLine.scaleX = 1.0f
+            holder.textLine.scaleY = 1.0f
+            holder.textLine.alpha = 1.0f
         } else {
-            holder.textLine.setTextColor(Color.parseColor("#B3B3B3"))
+            holder.textLine.setTextColor(Color.parseColor("#888888"))
+            holder.textLine.textSize = 15f
             holder.textLine.setTypeface(null, Typeface.NORMAL)
             holder.textLine.scaleX = 1.0f
             holder.textLine.scaleY = 1.0f
-            holder.textLine.alpha = 0.55f
+            holder.textLine.alpha = 1.0f
         }
     }
 

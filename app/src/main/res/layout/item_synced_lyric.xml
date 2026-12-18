@@ -13,6 +13,6 @@
     android:paddingTop="10dp"
     android:paddingEnd="16dp"
     android:paddingBottom="10dp"
-    android:textColor="#B3B3B3"
+    android:textColor="#888888"
     android:textSize="15sp"
     tools:text="Look at the stars" />
