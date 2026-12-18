@@ -71,7 +71,12 @@ class FriendAdapter(
         val theme = ThemeManager.getSelectedTheme(context)
         val cardColor = Color.parseColor(theme.cardColorHex)
 
+        val isLightAccent = theme.accentColorHex.equals("#FFFFFF", ignoreCase = true) || theme.accentColorHex.equals("#DBD8E3", ignoreCase = true)
+        val primaryTextColor = if (isLightAccent) Color.BLACK else Color.WHITE
+        val secondaryTextColor = if (isLightAccent) Color.parseColor("#444444") else Color.parseColor("#B3B3B3")
+
         holder.cardView.setCardBackgroundColor(cardColor)
+        holder.textName.setTextColor(primaryTextColor)
 
         // Load friend's avatar securely without flicker
         val avatarUrl = friend.avatarUrl ?: ""
@@ -125,13 +130,13 @@ class FriendAdapter(
             val hasTrack = !friend.nowPlayingTitle.isNullOrEmpty()
             if (hasTrack) {
                 holder.layoutTrack.visibility = View.VISIBLE
-                val trackBgColor = ColorUtils.blendARGB(cardColor, Color.WHITE, 0.06f)
+                val trackBgColor = ColorUtils.blendARGB(cardColor, if (isLightAccent) Color.BLACK else Color.WHITE, 0.08f)
                 holder.layoutTrack.setBackgroundColor(trackBgColor)
 
                 holder.textTrackTitle.text = friend.nowPlayingTitle ?: ""
-                holder.textTrackTitle.setTextColor(Color.WHITE)
+                holder.textTrackTitle.setTextColor(primaryTextColor)
                 holder.textTrackArtist.text = friend.nowPlayingArtist ?: ""
-                holder.textTrackArtist.setTextColor(Color.parseColor("#B3B3B3"))
+                holder.textTrackArtist.setTextColor(secondaryTextColor)
 
                 // Load friend's active track album art securely without flicker
                 val artUrl = friend.nowPlayingArtUrl ?: ""
