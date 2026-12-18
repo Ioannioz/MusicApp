@@ -137,36 +137,19 @@ class StatsFragment : Fragment() {
         val cardColor = android.graphics.Color.parseColor(theme.cardColorHex)
         val accentColor = android.graphics.Color.parseColor(theme.accentColorHex)
 
-        val isLightAccent = theme.accentColorHex.equals("#FFFFFF", ignoreCase = true) || theme.accentColorHex.equals("#DBD8E3", ignoreCase = true)
-        val primaryTextColor = if (isLightAccent) android.graphics.Color.BLACK else android.graphics.Color.WHITE
-        val secondaryTextColor = if (isLightAccent) android.graphics.Color.parseColor("#444444") else android.graphics.Color.parseColor("#B3B3B3")
-
         binding.root.setBackgroundColor(bgColor)
         binding.swipeRefreshLayout.setColorSchemeColors(accentColor)
 
-        // Cards
         binding.cardWeeklyUsage.setCardBackgroundColor(cardColor)
         binding.cardMonthlyUsage.setCardBackgroundColor(cardColor)
         binding.cardTodayUsage.setCardBackgroundColor(cardColor)
         binding.cardTopWeekSong.setCardBackgroundColor(cardColor)
         binding.cardTopMonthSong.setCardBackgroundColor(cardColor)
 
-        // Theme Accent Metrics
         binding.textWeeklyUsage.setTextColor(accentColor)
-        binding.textMonthlyUsage.setTextColor(accentColor)
         binding.textTodayUsage.setTextColor(accentColor)
         binding.textTopWeekPlays.setTextColor(accentColor)
         binding.textTopMonthPlays.setTextColor(accentColor)
-
-        // Primary Text Colors
-        binding.textTopWeekTitle.setTextColor(primaryTextColor)
-        binding.textTopMonthTitle.setTextColor(primaryTextColor)
-
-        // Secondary Text Colors
-        binding.textTopWeekArtist.setTextColor(secondaryTextColor)
-        binding.textTopMonthArtist.setTextColor(secondaryTextColor)
-        binding.textTopWeekEmpty.setTextColor(secondaryTextColor)
-        binding.textTopMonthEmpty.setTextColor(secondaryTextColor)
     }
 
     override fun onDestroyView() {
